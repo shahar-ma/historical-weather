@@ -169,4 +169,15 @@ public static partial class WeatherLogExtensions
         this ILogger logger,
         Exception exception,
         string date);
+
+    /// <summary>The dates input file could not be read for a request.</summary>
+    /// <param name="logger">The caller's logger, carrying its category.</param>
+    /// <param name="exception">The read failure, including the local path.</param>
+    [LoggerMessage(
+        EventId = 1301,
+        Level = LogLevel.Error,
+        Message = "The dates input file could not be read.")]
+    public static partial void DatesFileReadFailed(
+        this ILogger logger,
+        Exception exception);
 }

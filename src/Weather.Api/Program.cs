@@ -48,6 +48,7 @@ builder.Services.AddScoped(sp =>
 });
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -58,6 +59,7 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
+    app.UseExceptionHandler();
     app.UseHttpsRedirection();
 }
 

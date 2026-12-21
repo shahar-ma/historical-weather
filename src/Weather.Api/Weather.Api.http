@@ -1,0 +1,5 @@
+﻿@Weather.Api_HostAddress = http://localhost:5253
+
+### Get aggregated historical weather
+GET {{Weather.Api_HostAddress}}/api/weather
+Accept: application/json
