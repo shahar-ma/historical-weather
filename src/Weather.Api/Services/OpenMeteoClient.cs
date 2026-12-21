@@ -69,10 +69,7 @@ public sealed class OpenMeteoClient(
         using var response = await httpClient.GetAsync(url, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            logger.LogWarning(
-                "Open-Meteo returned HTTP {StatusCode} for {Date}.",
-                (int)response.StatusCode,
-                isoDate);
+            logger.OpenMeteoReturnedErrorStatus((int)response.StatusCode, isoDate);
             throw new OpenMeteoException(response.StatusCode, date);
         }
 

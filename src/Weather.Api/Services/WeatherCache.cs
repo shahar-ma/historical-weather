@@ -42,7 +42,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not read cached weather for {Date}; refetching.", isoDate);
+            logger.CachedWeatherReadFailed(ex, isoDate);
             return null;
         }
 
@@ -55,14 +55,12 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
                 return payload;
             }
 
-            logger.LogWarning(
-                "Cached weather for {Date} did not contain that date; refetching.",
-                isoDate);
+            logger.CachedWeatherMissingDate(isoDate);
             return null;
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Cached weather for {Date} was not valid JSON; refetching.", isoDate);
+            logger.CachedWeatherInvalidJson(ex, isoDate);
             return null;
         }
     }
@@ -87,9 +85,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
 
         if (!ContainsDate(result.Response, isoDate))
         {
-            logger.LogWarning(
-                "Refusing to cache weather for {Date} because the payload does not contain that date.",
-                isoDate);
+            logger.RefusingToCacheWeather(isoDate);
             return;
         }
 
@@ -105,7 +101,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not cache weather for {Date}; continuing without caching.", isoDate);
+            logger.WeatherCacheWriteFailed(ex, isoDate);
         }
         finally
         {
@@ -133,7 +129,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not delete temporary cache file {Path}.", path);
+            logger.TemporaryCacheFileDeleteFailed(ex, path);
         }
     }
 }
