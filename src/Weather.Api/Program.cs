@@ -1,4 +1,18 @@
+using Weather.Api.Services;
+
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOptions<WeatherOptions>()
+    .Bind(builder.Configuration.GetSection(WeatherOptions.SectionName))
+    .Validate(o => Uri.TryCreate(o.EndpointUrl, UriKind.Absolute, out var uri)
+                   && uri.Scheme == Uri.UriSchemeHttps,
+              "Weather:EndpointUrl must be an absolute HTTPS URL.")
+    .Validate(o => o.Latitude is >= -90 and <= 90, "Weather:Latitude must be between -90 and 90.")
+    .Validate(o => o.Longitude is >= -180 and <= 180, "Weather:Longitude must be between -180 and 180.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.LocationName), "Weather:LocationName is required.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Timezone), "Weather:Timezone is required.")
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient<OpenMeteoClient>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
