@@ -5,7 +5,7 @@ namespace Weather.Api.Services;
 /// <summary>
 /// Parses input date strings using strict invariant-culture format matching.
 /// </summary>
-public sealed class DateParser
+public static class DateParser
 {
     private static readonly string[] SupportedFormats =
     [
@@ -19,7 +19,7 @@ public sealed class DateParser
     /// </summary>
     /// <param name="rawInput">Raw date string from input.</param>
     /// <returns>A <see cref="DateParseResult"/> describing success or failure.</returns>
-    public DateParseResult Parse(string rawInput)
+    public static DateParseResult Parse(string rawInput)
     {
         var trimmed = rawInput.Trim();
         if (string.IsNullOrEmpty(trimmed))
