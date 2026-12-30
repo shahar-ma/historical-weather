@@ -162,6 +162,7 @@ coverage*.info
 # Visual Studio code coverage results
 *.coverage
 *.coveragexml
+coverage.cobertura.xml
 
 # NCrunch
 _NCrunch_*
@@ -493,3 +494,7 @@ client/dist/
 coverage/
 src/Weather.Api/weather-data/*.json
 !src/Weather.Api/weather-data/.gitkeep
+coveragereport/
+## Source-generator / tooling output that lands outside bin|obj
+## hub package, written directly into the project folder)
+*.g.cs

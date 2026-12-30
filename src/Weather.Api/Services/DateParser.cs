@@ -24,7 +24,7 @@ public static class DateParser
         var trimmed = rawInput.Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
-            return new DateParseResult(false, null, "Input is empty.");
+            return DateParseResult.Invalid("Input is empty.");
         }
 
         return DateTime.TryParseExact(
@@ -33,11 +33,7 @@ public static class DateParser
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out var parsed)
-            ? new DateParseResult(true, DateOnly.FromDateTime(parsed), null)
-            : new DateParseResult(
-            false,
-            null,
-            $"Unrecognized or calendar-invalid date '{trimmed}'."
-        );
+            ? DateParseResult.Valid(DateOnly.FromDateTime(parsed))
+            : DateParseResult.Invalid($"Unrecognized or calendar-invalid date '{trimmed}'.");
     }
 }

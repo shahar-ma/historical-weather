@@ -55,15 +55,13 @@ public sealed class WeatherService(
         {
             var result = DateParser.Parse(rawInput);
 
-            if (!result.IsValid || result.Date is null)
+            if (!result.IsValid)
             {
-                invalidInputs.Add(new InvalidDateEntry(
-                    rawInput,
-                    result.ErrorReason ?? "Date could not be parsed."));
+                invalidInputs.Add(new InvalidDateEntry(rawInput, result.ErrorReason!));
                 continue;
             }
 
-            if (!seenDates.Add(result.Date.Value))
+            if (!seenDates.Add(result.Date!.Value))
             {
                 continue;
             }
@@ -128,29 +126,17 @@ public sealed class WeatherService(
 
     private static WeatherEntry MapPayload(DateOnly date, OpenMeteoResponse payload)
     {
-        var isoDate = FormatDate(date);
-        var daily = payload.Daily;
-
-        if (daily?.Time is null)
+        if (payload.Daily is not { Time: not null } daily)
         {
             return NoDataEntry(date);
         }
 
-        var index = -1;
-        for (var i = 0; i < daily.Time.Count; i++)
-        {
-            if (string.Equals(daily.Time[i], isoDate, StringComparison.Ordinal))
-            {
-                index = i;
-                break;
-            }
-        }
+        var index = daily.Time.IndexOf(FormatDate(date));
+        return index < 0 ? NoDataEntry(date) : BuildEntry(date, daily, index);
+    }
 
-        if (index < 0)
-        {
-            return NoDataEntry(date);
-        }
-
+    private static WeatherEntry BuildEntry(DateOnly date, OpenMeteoDaily daily, int index)
+    {
         var minTemperatureF = ValueAt(daily.Temperature2mMin, index);
         var maxTemperatureF = ValueAt(daily.Temperature2mMax, index);
         var precipitationInches = ValueAt(daily.PrecipitationSum, index);
@@ -161,7 +147,7 @@ public sealed class WeatherService(
             precipitationInches is not null;
 
         return new WeatherEntry(
-            isoDate,
+            FormatDate(date),
             minTemperatureF,
             maxTemperatureF,
             precipitationInches,
@@ -170,7 +156,7 @@ public sealed class WeatherService(
     }
 
     private static double? ValueAt(List<double?>? values, int index) =>
-        values is not null && index < values.Count ? values[index] : null;
+       values is not null && index < values.Count ? values[index] : null;
 
     private static WeatherEntry NoDataEntry(DateOnly date) =>
         new(

@@ -3,11 +3,22 @@
 /// <summary>
 /// Result of validating and parsing a raw date string.
 /// </summary>
-/// <param name="IsValid">Whether the input matched a supported format and calendar date.</param>
-/// <param name="Date">Parsed <see cref="DateOnly"/> when valid; otherwise <c>null</c>.</param>
-/// <param name="ErrorReason">Validation failure reason when invalid; otherwise <c>null</c>.</param>
-public sealed record DateParseResult(bool IsValid, DateOnly? Date, string? ErrorReason)
+public sealed record DateParseResult
 {
+    private DateParseResult(bool isValid, DateOnly? date, string? errorReason)
+    {
+        IsValid = isValid;
+        Date = date;
+        ErrorReason = errorReason;
+    }
+
+    /// <summary>Whether the input matched a supported format and calendar date.</summary>
+    public bool IsValid { get; }
+    /// <summary>Parsed <see cref="DateOnly"/> when valid; otherwise <c>null</c>.</summary>
+    public DateOnly? Date { get; }
+    /// <summary>Validation failure reason when invalid; otherwise <c>null</c>.</summary>
+    public string? ErrorReason { get; }
+
     /// <summary>
     /// Creates a successful result carrying the parsed date.
     /// </summary>
@@ -21,5 +32,8 @@ public sealed record DateParseResult(bool IsValid, DateOnly? Date, string? Error
     /// </summary>
     /// <param name="reason">Human-readable reason shown to the user.</param>
     /// <returns>An invalid result with no date.</returns>
-    public static DateParseResult Invalid(string reason) => new(false, null, reason);
+    public static DateParseResult Invalid(string reason) =>
+        new(false, null, string.IsNullOrWhiteSpace(reason)
+            ? throw new ArgumentException("Reason is required.", nameof(reason))
+            : reason);
 }

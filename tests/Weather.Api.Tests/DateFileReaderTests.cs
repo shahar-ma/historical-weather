@@ -22,8 +22,8 @@ public sealed class DateFileReaderTests
 
    
 June 2, 2022
-");
-            var lines = await _reader.ReadNonEmptyLinesAsync(path);
+", CancellationToken.None);
+            var lines = await _reader.ReadNonEmptyLinesAsync(path, CancellationToken.None);
 
             Assert.Equal(["02/27/2021", "June 2, 2022"], lines);
         }
@@ -43,7 +43,7 @@ June 2, 2022
     public async Task ReadNonEmptyLinesAsync_MissingFile_ThrowsFileNotFoundException()
     {
         var missingPath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.txt");
-        var exception = await Assert.ThrowsAsync<FileNotFoundException>(() => _reader.ReadNonEmptyLinesAsync(missingPath));
+        var exception = await Assert.ThrowsAsync<FileNotFoundException>(() => _reader.ReadNonEmptyLinesAsync(missingPath, CancellationToken.None));
         Assert.Equal(missingPath, exception.FileName);
     }
 
@@ -56,9 +56,9 @@ June 2, 2022
         var path = Path.Combine(Path.GetTempPath(), $"dates-{Guid.NewGuid():N}.txt");
         try
         {
-            await File.WriteAllLinesAsync(path, ["", "   "]);
+            await File.WriteAllLinesAsync(path, ["", "   "], CancellationToken.None);
 
-            var lines = await _reader.ReadNonEmptyLinesAsync(path);
+            var lines = await _reader.ReadNonEmptyLinesAsync(path, CancellationToken.None);
 
             Assert.Empty(lines);
         }

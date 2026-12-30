@@ -46,7 +46,8 @@ public sealed class OpenMeteoClientTests
 
         await client.GetDailyWeatherAsync(new DateOnly(2021, 2, 27), CancellationToken.None);
 
-        var uri = Assert.IsType<Uri>(handler.LastRequest?.RequestUri);
+        Assert.NotNull(handler.LastRequest);
+        var uri = Assert.IsType<Uri>(handler.LastRequest.RequestUri);
         Assert.Equal("archive-api.open-meteo.com", uri.Host);
         Assert.Equal("/v1/archive", uri.AbsolutePath);
 
@@ -104,6 +105,11 @@ public sealed class OpenMeteoClientTests
         var handler = new StubHttpMessageHandler(JsonResponse("not json"));
         var client = CreateClient(handler);
 
+        await Assert.ThrowsAsync<JsonException>(
+            () => client.GetDailyWeatherAsync(new DateOnly(2021, 2, 27), CancellationToken.None));
+
+        handler = new StubHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null") });
+        client = CreateClient(handler);
         await Assert.ThrowsAsync<JsonException>(
             () => client.GetDailyWeatherAsync(new DateOnly(2021, 2, 27), CancellationToken.None));
     }

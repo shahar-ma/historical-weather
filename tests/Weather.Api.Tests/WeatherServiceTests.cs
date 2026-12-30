@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.IO.Abstractions;
+using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,6 +22,8 @@ public sealed class WeatherServiceTests : IDisposable
 
     private string CacheDirectory => Path.Combine(_rootDirectory, "weather-data");
 
+    private readonly IFileSystem _fileSystem = new FileSystem();
+
     /// <summary>
     /// Valid dates return entries, April 31 lands in invalid inputs, and
     /// successful fetches are cached.
@@ -36,7 +39,7 @@ public sealed class WeatherServiceTests : IDisposable
             return PayloadForRequest(request);
         });
 
-        var response = await CreateService(handler).GetWeatherAsync();
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
 
         Assert.Equal("Dallas, TX", response.Location);
         Assert.Equal("America/Chicago", response.Timezone);
@@ -69,10 +72,10 @@ public sealed class WeatherServiceTests : IDisposable
             requestCount++;
             return PayloadForRequest(request);
         });
-        var service = CreateService(handler);
+        var service = CreateService(handler, DatesFilePath);
 
-        await service.GetWeatherAsync();
-        var second = await service.GetWeatherAsync();
+        await service.GetWeatherAsync(CancellationToken.None);
+        var second = await service.GetWeatherAsync(CancellationToken.None);
 
         Assert.Equal(1, requestCount);
         Assert.Equal("ok", Assert.Single(second.Entries).Status);
@@ -88,12 +91,13 @@ public sealed class WeatherServiceTests : IDisposable
         var handler = new StubHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
 
-        var response = await CreateService(handler).GetWeatherAsync();
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
 
         var entry = Assert.Single(response.Entries);
         Assert.Equal("error", entry.Status);
         Assert.Null(entry.MaxTemperatureF);
-        Assert.Contains("503", entry.ErrorMessage ?? string.Empty);
+        Assert.NotNull(entry.ErrorMessage);
+        Assert.Contains("503", entry.ErrorMessage);
         Assert.False(File.Exists(Path.Combine(CacheDirectory, "2021-02-27.json")));
     }
 
@@ -111,7 +115,7 @@ public sealed class WeatherServiceTests : IDisposable
                 "\"temperature_2m_min\":[null]," +
                 "\"precipitation_sum\":[null]}}")));
 
-        var response = await CreateService(handler).GetWeatherAsync();
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
 
         var entry = Assert.Single(response.Entries);
         Assert.Equal("no-data", entry.Status);
@@ -134,10 +138,177 @@ public sealed class WeatherServiceTests : IDisposable
             return PayloadForRequest(request);
         });
 
-        var response = await CreateService(handler).GetWeatherAsync();
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
 
         Assert.Single(response.Entries);
         Assert.Equal(1, requestCount);
+    }
+
+    /// <summary>
+    /// Validate thrown exception when datesFilePath is empty.
+    /// </summary>
+    [Fact]
+    public void EmptyDatePathThrowsException()
+    {
+        StubHttpMessageHandler handler = new((request, _) => PayloadForRequest(request));
+        const string expected = "Dates file path must not be empty.";
+        var argEx = Assert.Throws<ArgumentException>(() => CreateService(handler, ""));
+        Assert.StartsWith(expected, argEx.Message);
+    }
+
+    /// <summary>
+    /// A network-level failure becomes an error entry, not an exception.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_UpstreamUnreachable_ReturnsErrorEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromException<HttpResponseMessage>(new HttpRequestException("Connection refused.")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("error", entry.Status);
+        Assert.Equal("Could not reach Open-Meteo.", entry.ErrorMessage);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "2021-02-27.json")));
+    }
+
+    /// <summary>
+    /// A malformed upstream body becomes an error entry, not an exception.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_UnreadableUpstreamBody_ReturnsErrorEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse("not json")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("error", entry.Status);
+        Assert.Equal("Open-Meteo returned an unreadable response.", entry.ErrorMessage);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "2021-02-27.json")));
+    }
+
+    /// <summary>
+    /// An upstream timeout, where the caller did not cancel, becomes an
+    /// error entry.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_UpstreamTimeout_ReturnsErrorEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromException<HttpResponseMessage>(new TaskCanceledException("Timed out.")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("error", entry.Status);
+        Assert.Equal("Open-Meteo request timed out.", entry.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Caller cancellation propagates instead of becoming an error entry.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_CallerCancels_PropagatesCancellation()
+    {
+        await WriteDatesAsync("02/27/2021");
+        using var cancellation = new CancellationTokenSource();
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            cancellation.Cancel();
+            return Task.FromException<HttpResponseMessage>(
+                new OperationCanceledException(cancellation.Token));
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => CreateService(handler, DatesFilePath).GetWeatherAsync(cancellation.Token));
+    }
+
+    /// <summary>
+    /// A payload with no daily section becomes a no-data entry.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_MissingDailySection_ReturnsNoDataEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse("{\"daily\":null}")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("no-data", entry.Status);
+        Assert.Equal("Open-Meteo returned no data for this date.", entry.ErrorMessage);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "2021-02-27.json")));
+    }
+
+    /// <summary>
+    /// A payload whose dates do not include the requested date becomes a
+    /// no-data entry.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_DateAbsentFromPayload_ReturnsNoDataEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(
+                "{\"daily\":{\"time\":[\"2021-02-28\"]," +
+                "\"temperature_2m_max\":[61.5]," +
+                "\"temperature_2m_min\":[40.2]," +
+                "\"precipitation_sum\":[0.04]}}")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("no-data", entry.Status);
+        Assert.Equal("Open-Meteo returned no data for this date.", entry.ErrorMessage);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "2021-02-27.json")));
+    }
+
+    /// <summary>
+    /// Missing or short daily arrays become an incomplete no-data entry
+    /// instead of throwing.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_MissingAndShortArrays_ReturnsIncompleteNoDataEntry()
+    {
+        await WriteDatesAsync("02/27/2021");
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(
+                "{\"daily\":{\"time\":[\"2021-02-27\"]," +
+                "\"temperature_2m_max\":null," +
+                "\"temperature_2m_min\":[40.2]," +
+                "\"precipitation_sum\":[]}}")));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        var entry = Assert.Single(response.Entries);
+        Assert.Equal("no-data", entry.Status);
+        Assert.Equal("Open-Meteo returned incomplete data for this date.", entry.ErrorMessage);
+        Assert.Equal(40.2, entry.MinTemperatureF);
+        Assert.Null(entry.MaxTemperatureF);
+        Assert.Null(entry.PrecipitationInches);
+    }
+
+    /// <summary>
+    /// A dates file with no valid lines returns empty entries and empty
+    /// invalid inputs.
+    /// </summary>
+    [Fact]
+    public async Task GetWeatherAsync_EmptyDatesFile_ReturnsEmptyResponse()
+    {
+        await WriteDatesAsync();
+        var handler = new StubHttpMessageHandler((request, _) => PayloadForRequest(request));
+
+        var response = await CreateService(handler, DatesFilePath).GetWeatherAsync(CancellationToken.None);
+
+        Assert.Empty(response.Entries);
+        Assert.Empty(response.InvalidInputs);
     }
 
     /// <summary>
@@ -145,20 +316,10 @@ public sealed class WeatherServiceTests : IDisposable
     /// </summary>
     public void Dispose()
     {
-        try
-        {
-            if (Directory.Exists(_rootDirectory))
-            {
-                Directory.Delete(_rootDirectory, recursive: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Best effort cleanup of a temp directory.
-        }
+        _rootDirectory.TryDeleteDirectory(_fileSystem);
     }
 
-    private WeatherService CreateService(StubHttpMessageHandler handler)
+    private WeatherService CreateService(StubHttpMessageHandler handler, string datePath)
     {
         var options = Options.Create(new WeatherOptions());
         var client = new OpenMeteoClient(
@@ -167,14 +328,15 @@ public sealed class WeatherServiceTests : IDisposable
             NullLogger<OpenMeteoClient>.Instance);
         var cache = new WeatherCache(
             CacheDirectory,
-            NullLogger<WeatherCache>.Instance);
+            NullLogger<WeatherCache>.Instance,
+            new FileSystem());
 
         return new WeatherService(
             new DateFileReader(),
             client,
             cache,
             options,
-            DatesFilePath,
+            datePath,
             NullLogger<WeatherService>.Instance);
     }
 

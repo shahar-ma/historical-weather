@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.IO.Abstractions;
+using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -25,6 +26,8 @@ public sealed class WeatherControllerTests : IDisposable
     private string DatesFilePath => Path.Combine(_rootDirectory, "dates.txt");
 
     private string CacheDirectory => Path.Combine(_rootDirectory, "weather-data");
+
+    private readonly IFileSystem _fileSystem = new FileSystem();
 
     /// <summary>
     /// Valid and invalid dates return 200 with the aggregated response.
@@ -66,7 +69,7 @@ public sealed class WeatherControllerTests : IDisposable
         Assert.Equal("The dates input file could not be read.", problem.Detail);
         Assert.DoesNotContain(
             _rootDirectory,
-            problem.Detail ?? string.Empty,
+            problem.Detail,
             StringComparison.OrdinalIgnoreCase);
     }
 
@@ -91,17 +94,7 @@ public sealed class WeatherControllerTests : IDisposable
     /// </summary>
     public void Dispose()
     {
-        try
-        {
-            if (Directory.Exists(_rootDirectory))
-            {
-                Directory.Delete(_rootDirectory, recursive: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Best effort cleanup of a temp directory.
-        }
+        _rootDirectory.TryDeleteDirectory(_fileSystem);
     }
 
     private WeatherController CreateController(
@@ -115,7 +108,8 @@ public sealed class WeatherControllerTests : IDisposable
             NullLogger<OpenMeteoClient>.Instance);
         var cache = new WeatherCache(
             CacheDirectory,
-            NullLogger<WeatherCache>.Instance);
+            NullLogger<WeatherCache>.Instance,
+            _fileSystem);
         var service = new WeatherService(
             new DateFileReader(),
             client,

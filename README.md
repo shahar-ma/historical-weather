@@ -1,6 +1,6 @@
 # Historical Weather
 
-An ASP.NET Core (.NET 10) and React/TypeScript application that reads dates
+An ASP.NET Core (.NET 11) and React/TypeScript application that reads dates
 from a text file, fetches daily historical weather for a configured
 location from the Open-Meteo archive API, caches each result as JSON, and
 shows the results in a sortable table.
@@ -33,7 +33,7 @@ timezone, and units live in `src/Weather.Api/appsettings.json`.
 
 ## Prerequisites
 
-- .NET 10 SDK
+- .NET 11 SDK
 - Node.js 20.19 or later, or 22.12 or later, with npm
 
 No API key or secrets are required. Open-Meteo's archive API is free and
@@ -144,3 +144,18 @@ cache key with expiry, bounded parallel fetching with retry and circuit
 breaking, serving the built client from the API or adding an explicit
 CORS policy, and integration tests against a stubbed upstream through
 `WebApplicationFactory`.
+
+### Code Coverage
+```Powershell
+dotnet test -c Release --coverage --coverage-settings .\CodeCoverage.runsettings --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+```
+
+### Install Report Generator
+```Powershell
+dotnet tool install -g dotnet-reportgenerator-globaltool
+```
+
+### Generate Coverage Html Report
+```Powershell
+reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+```

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Abstractions;
 using System.Text.Json;
 using Weather.Api.Models;
 
@@ -10,13 +11,12 @@ namespace Weather.Api.Services;
 /// </summary>
 /// <param name="cacheDirectory">Absolute path of the cache folder.</param>
 /// <param name="logger">Logger for cache read and write problems.</param>
-public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> logger)
+/// <param name="fileSystem"><see cref="IFileSystem"/> implementer</param>
+public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> logger, IFileSystem fileSystem)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly string _cacheDirectory = string.IsNullOrWhiteSpace(cacheDirectory)
-        ? throw new ArgumentException("Cache directory must not be empty.", nameof(cacheDirectory))
-        : cacheDirectory;
+    private readonly string _cacheDirectory = string.IsNullOrWhiteSpace(cacheDirectory) ? throw new ArgumentException("Cache directory must not be empty.", nameof(cacheDirectory)) : cacheDirectory;
 
     /// <summary>
     /// Returns the cached payload for a date, or <see langword="null"/> when
@@ -34,7 +34,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
 
         try
         {
-            rawJson = await File.ReadAllTextAsync(GetCachePath(isoDate), cancellationToken);
+            rawJson = await fileSystem.File.ReadAllTextAsync(GetCachePath(isoDate), cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -50,7 +50,7 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
         {
             var payload = JsonSerializer.Deserialize<OpenMeteoResponse>(rawJson, JsonOptions);
 
-            if (payload is not null && ContainsDate(payload, isoDate))
+            if (payload.ContainsDate(isoDate))
             {
                 return payload;
             }
@@ -83,21 +83,21 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
 
         var isoDate = FormatDate(date);
 
-        if (!ContainsDate(result.Response, isoDate))
+        if (!result.Response.ContainsDate(isoDate))
         {
             logger.RefusingToCacheWeather(isoDate);
             return;
         }
 
-        var tempPath = Path.Combine(
+        var tempPath = fileSystem.Path.Combine(
             _cacheDirectory,
             $".{isoDate}.{Guid.NewGuid():N}.tmp");
 
         try
         {
-            Directory.CreateDirectory(_cacheDirectory);
-            await File.WriteAllTextAsync(tempPath, result.RawJson, cancellationToken);
-            File.Move(tempPath, GetCachePath(isoDate), overwrite: true);
+            fileSystem.Directory.CreateDirectory(_cacheDirectory);
+            await fileSystem.File.WriteAllTextAsync(tempPath, result.RawJson, cancellationToken);
+            fileSystem.File.Move(tempPath, GetCachePath(isoDate), overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -105,31 +105,13 @@ public sealed class WeatherCache(string cacheDirectory, ILogger<WeatherCache> lo
         }
         finally
         {
-            TryDelete(tempPath);
+            tempPath.TryDeleteFile(logger, fileSystem);
         }
     }
-
-    private static bool ContainsDate(OpenMeteoResponse payload, string isoDate) =>
-        payload.Daily?.Time?.Contains(isoDate, StringComparer.Ordinal) == true;
 
     private static string FormatDate(DateOnly date) =>
         date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private string GetCachePath(string isoDate) =>
-        Path.Combine(_cacheDirectory, $"{isoDate}.json");
-
-    private void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.TemporaryCacheFileDeleteFailed(ex, path);
-        }
-    }
+        fileSystem.Path.Combine(_cacheDirectory, $"{isoDate}.json");
 }

@@ -1,5 +1,5 @@
 using Weather.Api.Services;
-
+using System.Globalization;
 namespace Weather.Api.Tests;
 
 /// <summary>
@@ -23,7 +23,8 @@ public sealed class DateParserTests
 
         Assert.True(result.IsValid);
         Assert.NotNull(result.Date);
-        Assert.Equal(expectedIso, result.Date.Value.ToString("yyyy-MM-dd"));
+        Assert.Null(result.ErrorReason);
+        Assert.Equal(expectedIso, result.Date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -36,6 +37,7 @@ public sealed class DateParserTests
     [InlineData("not-a-date")]
     [InlineData("")]
     [InlineData("   ")]
+    [InlineData("null")]
     public void Parse_InvalidOrCalendarImpossibleDate_ReturnsInvalid(string raw)
     {
         var result = DateParser.Parse(raw);
@@ -43,5 +45,20 @@ public sealed class DateParserTests
         Assert.False(result.IsValid);
         Assert.Null(result.Date);
         Assert.False(string.IsNullOrWhiteSpace(result.ErrorReason));
+    }
+
+    /// <summary>
+    /// An invalid result must carry a reason, so blank reasons are rejected.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Invalid_BlankReason_ThrowsArgumentException(string? reason)
+    {
+        var exception = Assert.Throws<ArgumentException>(() => DateParseResult.Invalid(reason!));
+
+        Assert.Equal("reason", exception.ParamName);
+        Assert.Contains("Reason is required.", exception.Message);
     }
 }
