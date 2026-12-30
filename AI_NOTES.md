@@ -73,7 +73,7 @@ propagating untouched.
 - The repository name, `historical-weather`, removing Dallas because the
   location is configuration while Dallas, TX remains the required
   default.
-- The stack: ASP.NET Core on .NET 10 with React, TypeScript, and Vite,
+- The stack: ASP.NET Core on .NET 11 with React, TypeScript, and Vite,
   matching my production experience.
 - The professional-code standard: XML documentation with build
   enforcement, one public type per file, no template residue, and
